@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zeroing early, moving the arm to rest and relaxing it without enabling it
   again.
 
+### Changed
+
+- `GravityCompensationModel` takes a compiled `mujoco.MjModel`, so callers
+  that build their model in memory no longer need an XML file on disk.
+  `GravityCompensationModel.from_xml_path(model_path)` loads an MJCF file as
+  the constructor used to.
+
 ### Fixed
 
 - `zero_j6` waits for j6 to settle at its stop and retargets every joint where
