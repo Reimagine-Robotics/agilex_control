@@ -32,8 +32,9 @@ def zero_j6(
   will automatically move the arm and set internal firmware values for j6 zero
   to be correctly mapped.
 
-  if j6_target is not None the joint will move to that in the pre calibrated
-  joint space, if None the arm won't move
+  If j6_target is not None, joint 6 first moves to that position in the
+  pre-calibration joint space. None skips only that initial joint 6 move.
+  Joint 7 still moves to zero, and calibration can still move joint 6.
 
   CALLING THIS WILL MOVE THE ARM
 
