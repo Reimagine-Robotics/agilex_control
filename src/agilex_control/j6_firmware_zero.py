@@ -107,7 +107,14 @@ def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
   if not _wait_for_j6_to_move(robot, start_j6):
     return False
 
-  return robot.enable_arm()
+  enable = robot.enable_arm()
+
+  if not enable:
+    return False
+
+  joint_pos_controller.stop()
+
+  return True
 
 
 def _wait_for_j6_to_move(
