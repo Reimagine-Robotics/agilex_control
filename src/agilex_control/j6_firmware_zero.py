@@ -10,6 +10,7 @@ from agilex_control import agilex_control, agilex_interface
 _NERO_DEFAULT_KP_GAINS = (30.0, 30.0, 50.0, 75.0, 125.0, 75.0, 40.0)
 _NERO_DEFAULT_KD_GAINS = (0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
 
+_ENABLE_TIMEOUT_S = 5.0
 _HARD_STOP_TIMEOUT_S = 30.0
 _MIN_TRAVEL_RAD = 0.5  # j6 must move at least this far negative from its start
 # j6 moving further than this positive from its start is the wrong direction
@@ -49,7 +50,11 @@ def zero_j6(
 
   if not robot.is_arm_enabled():
     robot.enable_arm()
+  enable_deadline = time.monotonic() + _ENABLE_TIMEOUT_S
   while not robot.is_arm_enabled():
+    if time.monotonic() > enable_deadline:
+      print(f"Arm did not enable within {_ENABLE_TIMEOUT_S} s")
+      return False
     time.sleep(0.1)
 
   # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
