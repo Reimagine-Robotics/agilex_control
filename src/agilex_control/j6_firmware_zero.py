@@ -99,9 +99,9 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
   robot.disable_joint(6)
   time.sleep(0.5)
 
-  # check j6 and j7 are both still near 0.0
+  # check j7 is near 0.0
   current_pos = robot.get_joint_positions()
-  if not abs(current_pos[5]) < 0.01:
+  if not abs(current_pos[6]) < 0.01:
     print("The last two joints of the nero arm are not in " \
     "good positions relative to each other for j6 calibration. Put the arm " \
     "in a position where j7 stays near zero when j6 is disabled")
