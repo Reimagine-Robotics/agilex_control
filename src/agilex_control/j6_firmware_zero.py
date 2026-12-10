@@ -16,6 +16,11 @@ _WRONG_DIRECTION_TOLERANCE_RAD = 0.05
 _POLL_PERIOD_S = 0.05
 _MOVE_TO_ZERO_TIMEOUT_S = 10.0
 _MOVE_TO_ZERO_TOLERANCE_RAD = 0.01
+# Max speed of the commanded ramp to zero, per joint.
+_MOVE_TO_ZERO_SPEED_RAD_S = 0.2
+# How long the arm must stay within tolerance of zero before moving on.
+_HOLD_AT_ZERO_S = 2.0
+_COMMAND_PERIOD_S = 0.01
 
 def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
   """
@@ -38,26 +43,51 @@ def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
     kd_gains=_NERO_DEFAULT_KD_GAINS
   )
   joint_pos_controller.start()
-  current_pos = robot.get_joint_positions()
-  joint_pos_controller.start()
-  target = list(current_pos[:5]) + [0.0, 0.0]
-  deadline = time.time() + _MOVE_TO_ZERO_TIMEOUT_S
+  start_pos = list(robot.get_joint_positions())
+  target = start_pos[:5] + [0.0, 0.0]
+
+  # Ramp the commanded position from start to target at no more than
+  # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.
+  max_dist = max(abs(t - s) for s, t in zip(start_pos, target))
+  ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
+  ramp_start = time.monotonic()
+  while True:
+    frac = min((time.monotonic() - ramp_start) / ramp_duration, 1.0) \
+        if ramp_duration > 0 else 1.0
+    joint_pos_controller.command_joints(
+        [s + frac * (t - s) for s, t in zip(start_pos, target)]
+    )
+    if frac >= 1.0:
+      break
+    time.sleep(_COMMAND_PERIOD_S)
+
+  # Keep commanding the target until the arm settles there, then hold it for
+  # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of tolerance.
+  deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
+  in_tolerance_since = None
   while True:
     joint_pos_controller.command_joints(target)
     current_pos = robot.get_joint_positions()
+    now = time.monotonic()
     if all(
         abs(c - t) < _MOVE_TO_ZERO_TOLERANCE_RAD
         for c, t in zip(current_pos, target)
     ):
-      break
-    if time.time() > deadline:
+      if in_tolerance_since is None:
+        in_tolerance_since = now
+      if now - in_tolerance_since >= _HOLD_AT_ZERO_S:
+        break
+    else:
+      in_tolerance_since = None
+    if now > deadline:
       print(
-          f"j6/j7 did not reach zero within {_MOVE_TO_ZERO_TIMEOUT_S} s"
+          f"j6/j7 did not reach and hold zero for {_HOLD_AT_ZERO_S} s within"
+          f" {_MOVE_TO_ZERO_TIMEOUT_S} s"
           f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
       )
       joint_pos_controller.stop()
       return False
-    time.sleep(_POLL_PERIOD_S)
+    time.sleep(_COMMAND_PERIOD_S)
   joint_pos_controller.stop()
 
   robot.disable_joint(6)
