@@ -88,7 +88,6 @@ def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
       joint_pos_controller.stop()
       return False
     time.sleep(_COMMAND_PERIOD_S)
-  joint_pos_controller.stop()
 
   robot.disable_joint(6)
   time.sleep(0.5)
