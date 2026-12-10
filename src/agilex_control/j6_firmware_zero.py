@@ -104,7 +104,7 @@ def zero_j6(
           f" {_MOVE_TO_ZERO_TIMEOUT_S} s"
           f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
       )
-      joint_pos_controller.stop()
+      _cleanup(joint_pos_controller)
       return False
     time.sleep(_COMMAND_PERIOD_S)
 
@@ -119,6 +119,7 @@ def zero_j6(
         "good positions relative to each other for j6 calibration. Put the arm "
         "in a position where j7 stays near zero when j6 is disabled"
     )
+    _cleanup(joint_pos_controller)
     return False
 
   start_j6 = current_pos[5]
@@ -126,16 +127,24 @@ def zero_j6(
 
   # calibration should drive j6 to its hard stop on its own: check it moved
   if not _wait_for_j6_to_move(robot, start_j6):
+    _cleanup(joint_pos_controller)
     return False
 
   enable = robot.enable_arm()
 
-  if not enable:
-    return False
+  _cleanup(joint_pos_controller)
 
+  return bool(enable)
+
+
+def _cleanup(
+    joint_pos_controller: agilex_control.MitJointPositionController,
+) -> None:
+  """
+  Stops the joint position controller, which relaxes all joints. Call this on
+  every exit from zero_j6 once the controller has been started.
+  """
   joint_pos_controller.stop()
-
-  return True
 
 
 def _wait_for_j6_to_move(
