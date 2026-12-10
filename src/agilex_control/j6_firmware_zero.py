@@ -22,13 +22,17 @@ _MOVE_TO_ZERO_SPEED_RAD_S = 0.5
 _HOLD_AT_ZERO_S = 2.0
 _COMMAND_PERIOD_S = 0.01
 
-def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
+def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bool:
   """
   Calls calibrate_joint(6) which changes the firmware zero of joint 6. This
   will automatically move the arm and set internal firmware values for j6 zero
   to be correctly mapped.
 
+  if j6_target is not None the joint will move to that in the pre calibrated
+  joint space, if None the arm won't move
+
   CALLING THIS WILL MOVE THE ARM
+
   """
 
   if not robot.is_arm_enabled:
@@ -44,7 +48,10 @@ def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
   )
   joint_pos_controller.start()
   start_pos = list(robot.get_joint_positions())
-  target = start_pos[:5] + [0.0, 0.0]
+  if j6_target is not None:
+    target = start_pos[:5] + [j6_target, 0.0]
+  else:
+    target = start_pos[:6] + [0.0]
 
   # Ramp the commanded position from start to target at no more than
   # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.

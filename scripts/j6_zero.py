@@ -29,7 +29,7 @@ def main() -> None:
     # Retries until the arm reports enabled; raises TimeoutError otherwise.
     print("enabling arm")
     agilex_init.enable_arm(robot)
-    print(f"j6 zeroed: {j6_firmware_zero.zero_j6(robot)}")
+    print(f"j6 zeroed: {j6_firmware_zero.zero_j6(robot, j6_target=None)}")
   finally:
     robot.disconnect()
 
