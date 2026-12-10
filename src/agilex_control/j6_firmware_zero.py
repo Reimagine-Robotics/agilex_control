@@ -111,34 +111,32 @@ def zero_j6(
         _cleanup(joint_pos_controller)
         return False
       time.sleep(_COMMAND_PERIOD_S)
+
+      robot.disable_joint(6)
+      time.sleep(0.5)
+
+      # check j7 is near 0.0
+      current_pos = robot.get_joint_positions()
+      if not abs(current_pos[6]) < 0.01:
+        print(
+            "The last two joints of the nero arm are not in "
+            "good positions relative to each other for j6 calibration. Put the arm "
+            "in a position where j7 stays near zero when j6 is disabled"
+        )
+        _cleanup(joint_pos_controller)
+        return False
+
+      start_j6 = current_pos[5]
+      robot.set_joint_zero_positions(joints=[5])
+
+      # calibration should drive j6 to its hard stop on its own: check it moved
+      if not _wait_for_j6_to_move(robot, start_j6):
+        _cleanup(joint_pos_controller)
+        return False
   finally:
+    enable = robot.enable_arm()
+
     _cleanup(joint_pos_controller)
-
-  robot.disable_joint(6)
-  time.sleep(0.5)
-
-  # check j7 is near 0.0
-  current_pos = robot.get_joint_positions()
-  if not abs(current_pos[6]) < 0.01:
-    print(
-        "The last two joints of the nero arm are not in "
-        "good positions relative to each other for j6 calibration. Put the arm "
-        "in a position where j7 stays near zero when j6 is disabled"
-    )
-    _cleanup(joint_pos_controller)
-    return False
-
-  start_j6 = current_pos[5]
-  robot.set_joint_zero_positions(joints=[5])
-
-  # calibration should drive j6 to its hard stop on its own: check it moved
-  if not _wait_for_j6_to_move(robot, start_j6):
-    _cleanup(joint_pos_controller)
-    return False
-
-  enable = robot.enable_arm()
-
-  _cleanup(joint_pos_controller)
 
   return bool(enable)
 
