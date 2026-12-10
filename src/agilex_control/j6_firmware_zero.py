@@ -1,5 +1,6 @@
 """
-Wrap the agilex-control
+Wrap the agilex-control firmware calibration for j6 with some safety and
+success/failure messages.
 """
 import time
 
