@@ -49,9 +49,11 @@ def zero_j6(
 
   if not robot.is_arm_enabled():
     robot.enable_arm()
-    # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
-    # in the way of hitting the hard stops
+  while not robot.is_arm_enabled():
+    time.sleep(0.1)
 
+  # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
+  # in the way of hitting the hard stops
   joint_pos_controller = agilex_control.MitJointPositionController(
       robot, kp_gains=_NERO_DEFAULT_KP_GAINS, kd_gains=_NERO_DEFAULT_KD_GAINS
   )
