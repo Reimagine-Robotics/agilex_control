@@ -35,6 +35,10 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
 
   """
 
+  if robot.get_firmware_version() != "1.2.2":
+    print("The arm is on the wrong firmware version for this to work properly.")
+    return False
+
   if not robot.is_arm_enabled:
     robot.enable_arm()
     # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
