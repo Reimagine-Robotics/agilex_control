@@ -360,6 +360,9 @@ class ArmInterface:
     """
     return self._arm.disable()
 
+  def disable_joint(self, joint: int) -> bool:
+    return self._arm.disable(joint)
+
   def disable_gripper(self) -> bool:
     return self._gripper.disable_gripper()
 
