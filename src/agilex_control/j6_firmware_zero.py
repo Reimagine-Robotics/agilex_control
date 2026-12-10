@@ -47,7 +47,7 @@ def zero_j6(
     )
     return False
 
-  if not robot.is_arm_enabled:
+  if not robot.is_arm_enabled():
     robot.enable_arm()
     # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
     # in the way of hitting the hard stops
