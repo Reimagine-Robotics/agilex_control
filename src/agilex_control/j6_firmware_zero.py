@@ -2,6 +2,7 @@
 Wrap the agilex-control firmware calibration for j6 with some safety and
 success/failure messages.
 """
+
 import time
 
 from agilex_control import agilex_control, agilex_interface
@@ -22,7 +23,10 @@ _MOVE_TO_ZERO_SPEED_RAD_S = 0.5
 _HOLD_AT_ZERO_S = 2.0
 _COMMAND_PERIOD_S = 0.01
 
-def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bool:
+
+def zero_j6(
+    robot: agilex_interface.ArmInterface, j6_target: float | None
+) -> bool:
   """
   Calls calibrate_joint(6) which changes the firmware zero of joint 6. This
   will automatically move the arm and set internal firmware values for j6 zero
@@ -36,8 +40,10 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
   """
   print(f"Arm is on {robot.get_firmware_version()}")
   if robot.get_firmware_version() != "1.22":
-    print("The arm is on the wrong firmware version for this to work properly." \
-    "You must be on version 1.2.2 at least")
+    print(
+        "The arm is on the wrong firmware version for this to work properly. "
+        "You must be on firmware version 1.22."
+    )
     return False
 
   if not robot.is_arm_enabled:
@@ -45,18 +51,15 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
     # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
     # in the way of hitting the hard stops
 
-
   joint_pos_controller = agilex_control.MitJointPositionController(
-    robot,
-    kp_gains=_NERO_DEFAULT_KP_GAINS,
-    kd_gains=_NERO_DEFAULT_KD_GAINS
+      robot, kp_gains=_NERO_DEFAULT_KP_GAINS, kd_gains=_NERO_DEFAULT_KD_GAINS
   )
   joint_pos_controller.start()
   start_pos = list(robot.get_joint_positions())
   if j6_target is not None:
-    target = start_pos[:5] + [j6_target, 0.0]
+    target = [*start_pos[:5], j6_target, 0.0]
   else:
-    target = start_pos[:6] + [0.0]
+    target = [*start_pos[:6], 0.0]
 
   # Ramp the commanded position from start to target at no more than
   # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.
@@ -64,8 +67,11 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
   ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
   ramp_start = time.monotonic()
   while True:
-    frac = min((time.monotonic() - ramp_start) / ramp_duration, 1.0) \
-        if ramp_duration > 0 else 1.0
+    frac = (
+        min((time.monotonic() - ramp_start) / ramp_duration, 1.0)
+        if ramp_duration > 0
+        else 1.0
+    )
     joint_pos_controller.command_joints(
         [s + frac * (t - s) for s, t in zip(start_pos, target)]
     )
@@ -107,9 +113,11 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
   # check j7 is near 0.0
   current_pos = robot.get_joint_positions()
   if not abs(current_pos[6]) < 0.01:
-    print("The last two joints of the nero arm are not in " \
-    "good positions relative to each other for j6 calibration. Put the arm " \
-    "in a position where j7 stays near zero when j6 is disabled")
+    print(
+        "The last two joints of the nero arm are not in "
+        "good positions relative to each other for j6 calibration. Put the arm "
+        "in a position where j7 stays near zero when j6 is disabled"
+    )
     return False
 
   start_j6 = current_pos[5]
