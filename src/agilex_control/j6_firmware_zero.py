@@ -86,29 +86,33 @@ def zero_j6(
   # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of tolerance.
   deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
   in_tolerance_since = None
-  while True:
-    joint_pos_controller.command_joints(target)
-    current_pos = robot.get_joint_positions()
-    now = time.monotonic()
-    if all(
-        abs(c - t) < _MOVE_TO_ZERO_TOLERANCE_RAD
-        for c, t in zip(current_pos, target)
-    ):
-      if in_tolerance_since is None:
-        in_tolerance_since = now
-      if now - in_tolerance_since >= _HOLD_AT_ZERO_S:
-        break
-    else:
-      in_tolerance_since = None
-    if now > deadline:
-      print(
-          f"j6/j7 did not reach and hold zero for {_HOLD_AT_ZERO_S} s within"
-          f" {_MOVE_TO_ZERO_TIMEOUT_S} s"
-          f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
-      )
-      _cleanup(joint_pos_controller)
-      return False
-    time.sleep(_COMMAND_PERIOD_S)
+
+  try:
+    while True:
+      joint_pos_controller.command_joints(target)
+      current_pos = robot.get_joint_positions()
+      now = time.monotonic()
+      if all(
+          abs(c - t) < _MOVE_TO_ZERO_TOLERANCE_RAD
+          for c, t in zip(current_pos, target)
+      ):
+        if in_tolerance_since is None:
+          in_tolerance_since = now
+        if now - in_tolerance_since >= _HOLD_AT_ZERO_S:
+          break
+      else:
+        in_tolerance_since = None
+      if now > deadline:
+        print(
+            f"j6/j7 did not reach and hold zero for {_HOLD_AT_ZERO_S} s within"
+            f" {_MOVE_TO_ZERO_TIMEOUT_S} s"
+            f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
+        )
+        _cleanup(joint_pos_controller)
+        return False
+      time.sleep(_COMMAND_PERIOD_S)
+  finally:
+    _cleanup(joint_pos_controller)
 
   robot.disable_joint(6)
   time.sleep(0.5)
