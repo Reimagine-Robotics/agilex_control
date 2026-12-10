@@ -17,7 +17,7 @@ _POLL_PERIOD_S = 0.05
 _MOVE_TO_ZERO_TIMEOUT_S = 10.0
 _MOVE_TO_ZERO_TOLERANCE_RAD = 0.01
 # Max speed of the commanded ramp to zero, per joint.
-_MOVE_TO_ZERO_SPEED_RAD_S = 0.2
+_MOVE_TO_ZERO_SPEED_RAD_S = 0.5
 # How long the arm must stay within tolerance of zero before moving on.
 _HOLD_AT_ZERO_S = 2.0
 _COMMAND_PERIOD_S = 0.01
