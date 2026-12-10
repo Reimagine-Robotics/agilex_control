@@ -34,7 +34,7 @@ def zero_j6(robot: agilex_interface.ArmInterface, j6_target: float | None) -> bo
   CALLING THIS WILL MOVE THE ARM
 
   """
-
+  print(f"{robot.get_firmware_version()}")
   if robot.get_firmware_version() != "1.2.2":
     print("The arm is on the wrong firmware version for this to work properly.")
     return False
