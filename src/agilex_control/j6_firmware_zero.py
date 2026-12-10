@@ -1,0 +1,91 @@
+"""
+Wrap the agilex-control
+"""
+import time
+
+from agilex_control import agilex_control, agilex_interface
+
+_NERO_DEFAULT_KP_GAINS = (30.0, 30.0, 50.0, 75.0, 125.0, 75.0, 40.0)
+_NERO_DEFAULT_KD_GAINS = (0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+
+_HARD_STOP_TIMEOUT_S = 30.0
+_MIN_TRAVEL_RAD = 0.5  # j6 must move at least this far negative from its start
+# j6 moving further than this positive from its start is the wrong direction
+_WRONG_DIRECTION_TOLERANCE_RAD = 0.05
+_POLL_PERIOD_S = 0.05
+
+def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
+  """
+  Calls calibrate_joint(6) which changes the firmware zero of joint 6. This
+  will automatically move the arm and set internal firmware values for j6 zero
+  to be correctly mapped.
+
+  CALLING THIS WILL MOVE THE ARM
+  """
+
+  if not robot.is_arm_enabled:
+    robot.enable_arm()
+    # drive to current j6 0 and also j7 zero so the gripper/rest doesn't get
+    # in the way of hitting the hard stops
+
+
+  joint_pos_controller = agilex_control.MitJointPositionController(
+    robot,
+    kp_gains=_NERO_DEFAULT_KP_GAINS,
+    kd_gains=_NERO_DEFAULT_KD_GAINS
+  )
+  joint_pos_controller.start()
+  current_pos = robot.get_joint_positions()
+  joint_pos_controller.command_joints(
+    current_pos[:5] + [0.0, 0.0]
+  )
+
+  robot.disable_joint(6)
+  time.sleep(0.5)
+
+  # check j6 and j7 are both still near 0.0
+  current_pos = robot.get_joint_positions()
+  if not abs(current_pos[5]) < 0.01:
+    print("The last two joints of the nero arm are not in " \
+    "good positions relative to each other for j6 calibration. Put the arm" \
+    "in a position where j7 stays near zero when j6 is disabled")
+    return False
+
+  start_j6 = current_pos[5]
+  robot.set_joint_zero_positions(joints=[5])
+
+  # calibration should drive j6 to its hard stop on its own: check it moved
+  if not _wait_for_j6_to_move(robot, start_j6):
+    return False
+
+  return robot.enable_arm()
+
+
+def _wait_for_j6_to_move(
+    robot: agilex_interface.ArmInterface, start_j6: float
+) -> bool:
+  """
+  Polls j6 after calibrate_joint(6) and returns True once it has moved more
+  than _MIN_TRAVEL_RAD from start_j6 in the negative direction. Returns False
+  as soon as it moves more than _WRONG_DIRECTION_TOLERANCE_RAD the positive
+  way, or if it hasn't moved far enough within _HARD_STOP_TIMEOUT_S.
+  """
+  deadline = time.time() + _HARD_STOP_TIMEOUT_S
+  while time.time() < deadline:
+    travel = robot.get_joint_positions()[5] - start_j6
+    if travel > _WRONG_DIRECTION_TOLERANCE_RAD:
+      print(
+          f"j6 moved in the positive direction during calibration"
+          f" ({travel:+.4f} rad from {start_j6:+.4f}); expected negative"
+      )
+      return False
+    if travel < -_MIN_TRAVEL_RAD:
+      return True
+    time.sleep(_POLL_PERIOD_S)
+
+  print(
+      f"j6 did not move to its hard stop after calibration (did not move"
+      f" {_MIN_TRAVEL_RAD} rad negative from {start_j6:+.4f} within"
+      f" {_HARD_STOP_TIMEOUT_S} s)"
+  )
+  return False
