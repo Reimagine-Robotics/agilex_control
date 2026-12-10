@@ -58,36 +58,38 @@ def zero_j6(
       robot, kp_gains=_NERO_DEFAULT_KP_GAINS, kd_gains=_NERO_DEFAULT_KD_GAINS
   )
   joint_pos_controller.start()
-  start_pos = list(robot.get_joint_positions())
-  if j6_target is not None:
-    target = [*start_pos[:5], j6_target, 0.0]
-  else:
-    target = [*start_pos[:6], 0.0]
-
-  # Ramp the commanded position from start to target at no more than
-  # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.
-  max_dist = max(abs(t - s) for s, t in zip(start_pos, target))
-  ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
-  ramp_start = time.monotonic()
-  while True:
-    frac = (
-        min((time.monotonic() - ramp_start) / ramp_duration, 1.0)
-        if ramp_duration > 0
-        else 1.0
-    )
-    joint_pos_controller.command_joints(
-        [s + frac * (t - s) for s, t in zip(start_pos, target)]
-    )
-    if frac >= 1.0:
-      break
-    time.sleep(_COMMAND_PERIOD_S)
-
-  # Keep commanding the target until the arm settles there, then hold it for
-  # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of tolerance.
-  deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
-  in_tolerance_since = None
-
+  # Normal and early-return paths handle their own cleanup below. This only
+  # catches unexpected errors (including Ctrl-C) so the arm is relaxed
+  # rather than left holding a position or with j6 disabled mid-calibration.
   try:
+    start_pos = list(robot.get_joint_positions())
+    if j6_target is not None:
+      target = [*start_pos[:5], j6_target, 0.0]
+    else:
+      target = [*start_pos[:6], 0.0]
+
+    # Ramp the commanded position from start to target at no more than
+    # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.
+    max_dist = max(abs(t - s) for s, t in zip(start_pos, target))
+    ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
+    ramp_start = time.monotonic()
+    while True:
+      frac = (
+          min((time.monotonic() - ramp_start) / ramp_duration, 1.0)
+          if ramp_duration > 0
+          else 1.0
+      )
+      joint_pos_controller.command_joints(
+          [s + frac * (t - s) for s, t in zip(start_pos, target)]
+      )
+      if frac >= 1.0:
+        break
+      time.sleep(_COMMAND_PERIOD_S)
+
+    # Keep commanding the target until the arm settles there, then hold it for
+    # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of tolerance.
+    deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
+    in_tolerance_since = None
     while True:
       joint_pos_controller.command_joints(target)
       current_pos = robot.get_joint_positions()
@@ -108,7 +110,8 @@ def zero_j6(
             f" {_MOVE_TO_ZERO_TIMEOUT_S} s"
             f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
         )
-      return False
+        _cleanup(joint_pos_controller)
+        return False
       time.sleep(_COMMAND_PERIOD_S)
 
     robot.disable_joint(6)
@@ -122,6 +125,7 @@ def zero_j6(
           "good positions relative to each other for j6 calibration. Put the arm "
           "in a position where j7 stays near zero when j6 is disabled"
       )
+      _cleanup(joint_pos_controller)
       return False
 
     start_j6 = current_pos[5]
@@ -129,13 +133,17 @@ def zero_j6(
 
     # calibration should drive j6 to its hard stop on its own: check it moved
     if not _wait_for_j6_to_move(robot, start_j6):
+      _cleanup(joint_pos_controller)
       return False
-  finally:
+
     enable = robot.enable_arm()
 
     _cleanup(joint_pos_controller)
 
-  return bool(enable)
+    return bool(enable)
+  except BaseException:
+    _cleanup(joint_pos_controller)
+    raise
 
 
 def _cleanup(
