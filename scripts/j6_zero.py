@@ -6,7 +6,12 @@ To run this script:
 python3 scripts/j6_zero.py
 """
 
-from agilex_control import agilex_interface, can_utils, j6_firmware_zero
+from agilex_control import (
+    agilex_init,
+    agilex_interface,
+    can_utils,
+    j6_firmware_zero,
+)
 
 
 def main() -> None:
@@ -21,6 +26,9 @@ def main() -> None:
       can_port=ports[0], arm_type=agilex_interface.ArmType.NERO
   )
   try:
+    # Retries until the arm reports enabled; raises TimeoutError otherwise.
+    print("enabling arm")
+    agilex_init.enable_arm(robot)
     print(f"j6 zeroed: {j6_firmware_zero.zero_j6(robot)}")
   finally:
     robot.disconnect()
