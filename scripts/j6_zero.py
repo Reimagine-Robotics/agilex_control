@@ -1,6 +1,7 @@
 """Re-zero joint 6 of a Nero arm in firmware.
 
-WARNING: this moves the arm.
+WARNING: this moves the arm. Before doing this please move j6 to where you want
+zero to be.
 
 To run this script:
 python3 scripts/j6_zero.py
@@ -29,7 +30,7 @@ def main() -> None:
     # Retries until the arm reports enabled; raises TimeoutError otherwise.
     print("enabling arm")
     agilex_init.enable_arm(robot)
-    print(f"j6 zeroed: {j6_firmware_zero.zero_j6(robot, j6_target=0.0)}")
+    print(f"j6 zeroed: {j6_firmware_zero.zero_j6(robot, j6_target=None)}")
   finally:
     robot.disconnect()
 
