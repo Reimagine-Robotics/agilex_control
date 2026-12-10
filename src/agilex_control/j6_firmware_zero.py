@@ -14,6 +14,8 @@ _MIN_TRAVEL_RAD = 0.5  # j6 must move at least this far negative from its start
 # j6 moving further than this positive from its start is the wrong direction
 _WRONG_DIRECTION_TOLERANCE_RAD = 0.05
 _POLL_PERIOD_S = 0.05
+_MOVE_TO_ZERO_TIMEOUT_S = 10.0
+_MOVE_TO_ZERO_TOLERANCE_RAD = 0.01
 
 def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
   """
@@ -38,9 +40,24 @@ def zero_j6(robot: agilex_interface.ArmInterface) -> bool:
   joint_pos_controller.start()
   current_pos = robot.get_joint_positions()
   joint_pos_controller.start()
-  joint_pos_controller.command_joints(
-    current_pos[:5] + [0.0, 0.0]
-  )
+  target = list(current_pos[:5]) + [0.0, 0.0]
+  deadline = time.time() + _MOVE_TO_ZERO_TIMEOUT_S
+  while True:
+    joint_pos_controller.command_joints(target)
+    current_pos = robot.get_joint_positions()
+    if all(
+        abs(c - t) < _MOVE_TO_ZERO_TOLERANCE_RAD
+        for c, t in zip(current_pos, target)
+    ):
+      break
+    if time.time() > deadline:
+      print(
+          f"j6/j7 did not reach zero within {_MOVE_TO_ZERO_TIMEOUT_S} s"
+          f" (j6={current_pos[5]:+.4f}, j7={current_pos[6]:+.4f})"
+      )
+      joint_pos_controller.stop()
+      return False
+    time.sleep(_POLL_PERIOD_S)
   joint_pos_controller.stop()
 
   robot.disable_joint(6)
