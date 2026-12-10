@@ -69,7 +69,8 @@ def zero_j6(
       target = [*start_pos[:6], 0.0]
 
     # Ramp the commanded position from start to target at no more than
-    # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight there.
+    # _MOVE_TO_ZERO_SPEED_RAD_S on any joint, rather than stepping straight
+    # there.
     max_dist = max(abs(t - s) for s, t in zip(start_pos, target))
     ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
     ramp_start = time.monotonic()
@@ -87,7 +88,8 @@ def zero_j6(
       time.sleep(_COMMAND_PERIOD_S)
 
     # Keep commanding the target until the arm settles there, then hold it for
-    # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of tolerance.
+    # _HOLD_AT_ZERO_S. The hold timer restarts if the arm drifts out of
+    # tolerance.
     deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
     in_tolerance_since = None
     while True:
@@ -121,9 +123,9 @@ def zero_j6(
     current_pos = robot.get_joint_positions()
     if not abs(current_pos[6]) < 0.01:
       print(
-          "The last two joints of the nero arm are not in "
-          "good positions relative to each other for j6 calibration. Put the arm "
-          "in a position where j7 stays near zero when j6 is disabled"
+          "The last two joints of the nero arm are not in good positions"
+          " relative to each other for j6 calibration. Put the arm in a"
+          " position where j7 stays near zero when j6 is disabled"
       )
       _cleanup(joint_pos_controller)
       return False
