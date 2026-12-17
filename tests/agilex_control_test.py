@@ -244,8 +244,9 @@ def test_mit_wire_torque_limit_defaults_to_8_when_unknown():
 def test_mit_kp_scale_verified_nero_only():
   nero = agilex_interface.ArmType.NERO
   scale = agilex_control.mit_kp_scale("1.21", nero)
-  assert scale is not None
-  assert len(scale) == 7
+  assert scale == pytest.approx(
+      (28.354, 28.370, 12.610, 12.592, 3.514, 4.315, 3.274), abs=1e-3
+  )
   assert agilex_control.mit_kp_scale("1.11", nero) == scale
   assert agilex_control.mit_kp_scale("1.10", nero) is None
   assert agilex_control.mit_kp_scale(None, nero) is None
