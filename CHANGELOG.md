@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   velocities and torques, and the gripper opening and force, together with the
   CAN receive time of their feedback. `get_joint_velocities()`,
   `get_joint_torques()` and `get_gripper_state()` read through them.
+- `zero_j6(..., go_to_rest=False)`: a successful J6 firmware zero leaves the arm
+  holding where it is, instead of moving it to rest and relaxing it.
 
 ### Fixed
 

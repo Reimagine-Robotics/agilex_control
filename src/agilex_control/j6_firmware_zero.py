@@ -26,7 +26,9 @@ _COMMAND_PERIOD_S = 0.01
 
 
 def zero_j6(
-    robot: agilex_interface.ArmInterface, j6_target: float | None
+    robot: agilex_interface.ArmInterface,
+    j6_target: float | None,
+    go_to_rest: bool = True,
 ) -> bool:
   """
   Calls calibrate_joint(6) which changes the firmware zero of joint 6. This
@@ -36,6 +38,10 @@ def zero_j6(
   If j6_target is not None, joint 6 first moves to that position in the
   pre-calibration joint space. None skips only that initial joint 6 move.
   Joint 7 still moves to zero, and calibration can still move joint 6.
+
+  The arm moves to rest and relaxes on every exit, unless go_to_rest is False:
+  then a successful zero leaves every joint holding where it is, for a caller
+  that takes control straight away.
 
   CALLING THIS WILL MOVE THE ARM
 
@@ -145,7 +151,11 @@ def zero_j6(
 
     enable = robot.enable_arm()
 
-    _cleanup(joint_pos_controller)
+    if go_to_rest or not enable:
+      _cleanup(joint_pos_controller)
+    else:
+      # Retargets j6 too, which now reads in its new frame.
+      joint_pos_controller.command_joints(robot.get_joint_positions())
 
     return bool(enable)
   except BaseException:
