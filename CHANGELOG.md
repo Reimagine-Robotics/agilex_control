@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `zero_j6` waits for j6 to settle at its stop and retargets every joint where
+  it is before re-enabling j6, so j6 no longer jerks toward its pre-calibration
+  target when it re-energises.
 - `MitJointPositionController.command_joints` holds a joint that is already past
   a joint limit where it is, instead of clipping it to the limit at full
   stiffness, which snapped it there in one tick. It never commands a joint

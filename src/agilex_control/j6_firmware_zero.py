@@ -3,6 +3,7 @@ Wrap the agilex-control firmware calibration for j6 with some safety and
 success/failure messages.
 """
 
+import collections
 import time
 
 from agilex_control import agilex_control, agilex_interface
@@ -16,6 +17,11 @@ _MIN_TRAVEL_RAD = 0.5  # j6 must move at least this far negative from its start
 # j6 moving further than this positive from its start is the wrong direction
 _WRONG_DIRECTION_TOLERANCE_RAD = 0.05
 _POLL_PERIOD_S = 0.05
+# j6 counts as settled at its stop once its reading spans less than this over
+# _SETTLE_WINDOW_S.
+_SETTLE_RANGE_RAD = 0.002
+_SETTLE_WINDOW_S = 0.3
+_SETTLE_TIMEOUT_S = 5.0
 _MOVE_TO_ZERO_TIMEOUT_S = 10.0
 _MOVE_TO_ZERO_TOLERANCE_RAD = 0.01
 # Max speed of the commanded ramp to zero, per joint.
@@ -145,17 +151,21 @@ def zero_j6(
     robot.set_joint_zero_positions(joints=[5])
 
     # calibration should drive j6 to its hard stop on its own: check it moved
-    if not _wait_for_j6_to_move(robot, start_j6):
+    if not (
+        _wait_for_j6_to_move(robot, start_j6) and _wait_for_j6_to_settle(robot)
+    ):
       _cleanup(joint_pos_controller)
       return False
 
+    # j6's last command is its pre-calibration target, in its old frame, so
+    # retarget every joint where it is before j6 re-energises, and again after.
+    _hold_where_they_are(robot, joint_pos_controller)
     enable = robot.enable_arm()
 
     if go_to_rest or not enable:
       _cleanup(joint_pos_controller)
     else:
-      # Retargets j6 too, which now reads in its new frame.
-      joint_pos_controller.command_joints(robot.get_joint_positions())
+      _hold_where_they_are(robot, joint_pos_controller)
 
     return bool(enable)
   except BaseException:
@@ -171,6 +181,35 @@ def _cleanup(
   every exit from zero_j6 once the controller has been started.
   """
   joint_pos_controller.stop()
+
+
+def _hold_where_they_are(
+    robot: agilex_interface.ArmInterface,
+    joint_pos_controller: agilex_control.MitJointPositionController,
+) -> None:
+  joint_pos_controller.command_joints(robot.get_joint_positions())
+
+
+def _wait_for_j6_to_settle(robot: agilex_interface.ArmInterface) -> bool:
+  """
+  Polls j6 until the firmware has stopped driving it, so it is not re-enabled
+  mid-travel. Returns False if it is still moving after _SETTLE_TIMEOUT_S.
+  """
+  readings: collections.deque[float] = collections.deque(
+      maxlen=round(_SETTLE_WINDOW_S / _POLL_PERIOD_S)
+  )
+  deadline = time.monotonic() + _SETTLE_TIMEOUT_S
+  while time.monotonic() < deadline:
+    readings.append(robot.get_joint_positions()[5])
+    if (
+        len(readings) == readings.maxlen
+        and max(readings) - min(readings) < _SETTLE_RANGE_RAD
+    ):
+      return True
+    time.sleep(_POLL_PERIOD_S)
+
+  print(f"j6 did not settle at its hard stop within {_SETTLE_TIMEOUT_S} s")
+  return False
 
 
 def _wait_for_j6_to_move(
