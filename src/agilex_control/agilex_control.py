@@ -27,6 +27,24 @@ from agilex_control import agilex_interface
 _PIPER_MIT_12BIT_VERSION = packaging_version.Version("1.8.post8")  # S-V1.8-8.
 _NERO_MIT_12BIT_VERSION = packaging_version.Version("1.11")  # NeroFW.V111.
 
+# why: measured stationary MIT sweeps on Nero (J6 has 1.2278 motor ratio)
+_NERO_MIT_KP_MULTIPLIERS = (6.0, 6.0, 3.0, 3.0, 2.0, 2.0 * 1.2278, 2.0)
+# why: physical virtual spring for kp == 0 overflow (~0.045 rad at 4.5 Nm J2)
+_OVERFLOW_VIRTUAL_KP = {
+    agilex_interface.ArmType.NERO: (80.0, 100.0, 50.0, 60.0, 20.0, 20.0, 20.0),
+}
+
+
+def _parse_firmware_version(
+    firmware_version: str | None,
+) -> packaging_version.Version | None:
+  try:
+    return (
+        packaging_version.parse(firmware_version) if firmware_version else None
+    )
+  except packaging_version.InvalidVersion:
+    return None
+
 
 def mit_wire_torque_limit(
     firmware_version: str | None,
@@ -51,12 +69,7 @@ def mit_wire_torque_limit(
   unparsable value defaults to the smaller 8 Nm span. arm_type selects the
   boundary and defaults to Piper for backward compatibility.
   """
-  try:
-    parsed = (
-        packaging_version.parse(firmware_version) if firmware_version else None
-    )
-  except packaging_version.InvalidVersion:
-    parsed = None
+  parsed = _parse_firmware_version(firmware_version)
   if arm_type == agilex_interface.ArmType.NERO:
     threshold = _NERO_MIT_12BIT_VERSION
   else:
@@ -64,6 +77,63 @@ def mit_wire_torque_limit(
   if parsed is not None and parsed >= threshold:
     return 16.0
   return 8.0
+
+
+def mit_kp_scale(
+    firmware_version: str | None,
+    arm_type: agilex_interface.ArmType = agilex_interface.ArmType.PIPER,
+) -> tuple[float, ...] | None:
+  """Return physical Nm/rad per SDK kp unit for verified arms, or None.
+
+  Motor law: tau = (kp * kp_scale) * (p_des - q) + kd_phys * (v_des - dq) + t_ff
+  Returns None for unverified arm/firmware pairs so callers stay no-op.
+  """
+  parsed = _parse_firmware_version(firmware_version)
+  if (
+      arm_type == agilex_interface.ArmType.NERO
+      and parsed is not None
+      and parsed >= _NERO_MIT_12BIT_VERSION
+  ):
+    k, b, _ = agilex_interface.joint_torque_coefficients(arm_type)
+    return tuple(
+        mult * ki * bi for mult, ki, bi in zip(_NERO_MIT_KP_MULTIPLIERS, k, b)
+    )
+  return None
+
+
+def _apply_torque_overflow(
+    position: float,
+    kp: float,
+    torque_ff: float,
+    *,
+    current_position: float | None,
+    wire_limit: float,
+    kp_scale: float,
+    virtual_kp_nm_per_rad: float,
+) -> tuple[float, float, float]:
+  """Route t_ff beyond +-wire_limit onto motor kp * (p_des - q).
+
+  clamped_ff = clip(torque_ff, -wire_limit, +wire_limit)
+  overflow   = torque_ff - clamped_ff
+  - kp > 0: p_des += overflow / (kp * kp_scale)
+  - kp == 0: kp = K_v / kp_scale, p_des = q + overflow / K_v
+  Both satisfy (kp * kp_scale) * (p_des - q) + clamped_ff == target torque,
+  with zero change when |torque_ff| <= wire_limit.
+  """
+  clamped_ff = min(max(torque_ff, -wire_limit), wire_limit)
+  overflow = torque_ff - clamped_ff
+  if overflow == 0.0:
+    return position, kp, torque_ff
+  if kp > 0.0:
+    return position + overflow / (kp * kp_scale), kp, clamped_ff
+  if current_position is None:
+    return position, kp, torque_ff
+  kp_sdk = virtual_kp_nm_per_rad / kp_scale
+  return (
+      current_position + overflow / virtual_kp_nm_per_rad,
+      kp_sdk,
+      clamped_ff,
+  )
 
 
 def _arm_rest_positions(
@@ -146,6 +216,10 @@ class MitJointPositionController:
       raise ValueError(f"KD gains outside valid range: {self._kd_gains}")
 
     self._rest_position = _arm_rest_positions(arm_type=arm.arm_type)
+    firmware = arm.get_firmware_version()
+    self._wire_torque_limit = mit_wire_torque_limit(firmware, arm.arm_type)
+    self._kp_scale = mit_kp_scale(firmware, arm.arm_type)
+    self._overflow_virtual_kp = _OVERFLOW_VIRTUAL_KP.get(arm.arm_type, ())
     # Read the limits once now to warm the interface's cache and fail fast if
     # they are unavailable. command_joints re-reads them (cheaply, from that
     # cache) so a later set_joint_limits is always reflected.
@@ -213,15 +287,29 @@ class MitJointPositionController:
         min_rad = min(min_rad, current[ji])
         max_rad = max(max_rad, current[ji])
       pos = min(max(pos, min_rad), max_rad)
+      kp = kp_gains[ji]
+      torque_ff = torques_ff[ji]
+
+      if self._kp_scale is not None:
+        pos, kp, torque_ff = _apply_torque_overflow(
+            pos,
+            kp,
+            torque_ff,
+            current_position=None if current is None else current[ji],
+            wire_limit=self._wire_torque_limit,
+            kp_scale=self._kp_scale[ji],
+            virtual_kp_nm_per_rad=self._overflow_virtual_kp[ji],
+        )
+        pos = min(max(pos, min_rad), max_rad)
 
       # pyAgxArm applies the per-model/firmware torque scaling and limit
       # internally, so torque_ff is passed through as raw physical Nm.
       self._arm.command_joint_position_mit(
           ji,
           position=pos,
-          kp=kp_gains[ji],
+          kp=kp,
           kd=kd_gains[ji],
-          torque_ff=torques_ff[ji],
+          torque_ff=torque_ff,
           velocity=velocities[ji],
       )
 
@@ -307,8 +395,42 @@ class MitJointPositionController:
   def command_torques(self, torques: Sequence[float | None]) -> None:
     assert len(torques) == self._num_joints
 
+    kp_scale = self._kp_scale
+    overflow_active = kp_scale is not None and any(
+        t is not None and abs(t) > self._wire_torque_limit for t in torques
+    )
+    current = self._current_positions() if overflow_active else None
+    joint_limits = self._arm.get_joint_limits() if current is not None else None
+
     for ji, torque in enumerate(torques):
-      if torque is not None:
+      if torque is None:
+        continue
+      if (
+          kp_scale is not None
+          and current is not None
+          and joint_limits is not None
+          and abs(torque) > self._wire_torque_limit
+      ):
+        pos, kp_sdk, clamped_ff = _apply_torque_overflow(
+            current[ji],
+            0.0,
+            torque,
+            current_position=current[ji],
+            wire_limit=self._wire_torque_limit,
+            kp_scale=kp_scale[ji],
+            virtual_kp_nm_per_rad=self._overflow_virtual_kp[ji],
+        )
+        min_rad = min(joint_limits["min"][ji], current[ji])
+        max_rad = max(joint_limits["max"][ji], current[ji])
+        self._arm.command_joint_position_mit(
+            ji,
+            position=min(max(pos, min_rad), max_rad),
+            kp=kp_sdk,
+            kd=0.0,
+            torque_ff=clamped_ff,
+            velocity=0.0,
+        )
+      else:
         self._arm.command_joint_torque_mit(ji, torque)
 
   def _smoothly_move_to_position(
