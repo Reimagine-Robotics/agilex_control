@@ -5,6 +5,7 @@ success/failure messages.
 
 import collections
 import time
+from collections.abc import Callable
 
 from agilex_control import agilex_control, agilex_interface
 
@@ -31,10 +32,15 @@ _HOLD_AT_ZERO_S = 2.0
 _COMMAND_PERIOD_S = 0.01
 
 
+class _AbortedError(Exception):
+  """The caller asked for the zeroing to stop."""
+
+
 def zero_j6(
     robot: agilex_interface.ArmInterface,
     j6_target: float | None,
     go_to_rest: bool = True,
+    should_abort: Callable[[], bool] = lambda: False,
 ) -> bool:
   """
   Calls calibrate_joint(6) which changes the firmware zero of joint 6. This
@@ -48,6 +54,11 @@ def zero_j6(
   The arm moves to rest and relaxes on every exit, unless go_to_rest is False:
   then a successful zero leaves every joint holding where it is, for a caller
   that takes control straight away.
+
+  should_abort is polled throughout. Once it returns True the arm moves to rest
+  and relaxes, and zero_j6 returns False without enabling the arm again. An
+  abort once the firmware calibration has begun leaves J6 disabled and its zero
+  undefined.
 
   CALLING THIS WILL MOVE THE ARM
 
@@ -64,6 +75,9 @@ def zero_j6(
     robot.enable_arm()
   enable_deadline = time.monotonic() + _ENABLE_TIMEOUT_S
   while not robot.is_arm_enabled():
+    if should_abort():
+      print("j6 zeroing aborted")
+      return False
     if time.monotonic() > enable_deadline:
       print(f"Arm did not enable within {_ENABLE_TIMEOUT_S} s")
       return False
@@ -92,6 +106,7 @@ def zero_j6(
     ramp_duration = max_dist / _MOVE_TO_ZERO_SPEED_RAD_S
     ramp_start = time.monotonic()
     while True:
+      _raise_if_aborted(should_abort)
       frac = (
           min((time.monotonic() - ramp_start) / ramp_duration, 1.0)
           if ramp_duration > 0
@@ -110,6 +125,7 @@ def zero_j6(
     deadline = time.monotonic() + _MOVE_TO_ZERO_TIMEOUT_S
     in_tolerance_since = None
     while True:
+      _raise_if_aborted(should_abort)
       joint_pos_controller.command_joints(target)
       current_pos = robot.get_joint_positions()
       now = time.monotonic()
@@ -148,11 +164,13 @@ def zero_j6(
       return False
 
     start_j6 = current_pos[5]
+    _raise_if_aborted(should_abort)
     robot.set_joint_zero_positions(joints=[5])
 
     # calibration should drive j6 to its hard stop on its own: check it moved
     if not (
-        _wait_for_j6_to_move(robot, start_j6) and _wait_for_j6_to_settle(robot)
+        _wait_for_j6_to_move(robot, start_j6, should_abort)
+        and _wait_for_j6_to_settle(robot, should_abort)
     ):
       _cleanup(joint_pos_controller)
       return False
@@ -160,6 +178,7 @@ def zero_j6(
     # j6's last command is its pre-calibration target, in its old frame, so
     # retarget every joint where it is before j6 re-energises, and again after.
     _hold_where_they_are(robot, joint_pos_controller)
+    _raise_if_aborted(should_abort)
     enable = robot.enable_arm()
 
     if go_to_rest or not enable:
@@ -168,9 +187,18 @@ def zero_j6(
       _hold_where_they_are(robot, joint_pos_controller)
 
     return bool(enable)
+  except _AbortedError:
+    print("j6 zeroing aborted")
+    _cleanup(joint_pos_controller)
+    return False
   except BaseException:
     _cleanup(joint_pos_controller)
     raise
+
+
+def _raise_if_aborted(should_abort: Callable[[], bool]) -> None:
+  if should_abort():
+    raise _AbortedError
 
 
 def _cleanup(
@@ -190,7 +218,9 @@ def _hold_where_they_are(
   joint_pos_controller.command_joints(robot.get_joint_positions())
 
 
-def _wait_for_j6_to_settle(robot: agilex_interface.ArmInterface) -> bool:
+def _wait_for_j6_to_settle(
+    robot: agilex_interface.ArmInterface, should_abort: Callable[[], bool]
+) -> bool:
   """
   Polls j6 until the firmware has stopped driving it, so it is not re-enabled
   mid-travel. Returns False if it is still moving after _SETTLE_TIMEOUT_S.
@@ -200,6 +230,7 @@ def _wait_for_j6_to_settle(robot: agilex_interface.ArmInterface) -> bool:
   )
   deadline = time.monotonic() + _SETTLE_TIMEOUT_S
   while time.monotonic() < deadline:
+    _raise_if_aborted(should_abort)
     readings.append(robot.get_joint_positions()[5])
     if (
         len(readings) == readings.maxlen
@@ -213,7 +244,9 @@ def _wait_for_j6_to_settle(robot: agilex_interface.ArmInterface) -> bool:
 
 
 def _wait_for_j6_to_move(
-    robot: agilex_interface.ArmInterface, start_j6: float
+    robot: agilex_interface.ArmInterface,
+    start_j6: float,
+    should_abort: Callable[[], bool],
 ) -> bool:
   """
   Polls j6 after calibrate_joint(6) and returns True once it has moved more
@@ -223,6 +256,7 @@ def _wait_for_j6_to_move(
   """
   deadline = time.time() + _HARD_STOP_TIMEOUT_S
   while time.time() < deadline:
+    _raise_if_aborted(should_abort)
     travel = robot.get_joint_positions()[5] - start_j6
     if travel > _WRONG_DIRECTION_TOLERANCE_RAD:
       print(
