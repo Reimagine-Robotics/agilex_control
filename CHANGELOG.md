@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_joint_torques()` and `get_gripper_state()` read through them.
 - `zero_j6(..., go_to_rest=False)`: a successful J6 firmware zero leaves the arm
   holding where it is, instead of moving it to rest and relaxing it.
+- `zero_j6(..., should_abort=...)`: a callable polled throughout that ends the
+  zeroing early, moving the arm to rest and relaxing it without enabling it
+  again.
 
 ### Fixed
 
